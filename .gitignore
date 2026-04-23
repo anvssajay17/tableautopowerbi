@@ -1,0 +1,10 @@
+﻿bi-migrate-ai/backend/venv/
+bi-migrate-ai/backend/outputs/
+bi-migrate-ai/backend/__pycache__/
+**/__pycache__/
+**/*.pyc
+bi-migrate-ai/frontend/node_modules/
+bi-migrate-ai/frontend/dist/
+*.pbit
+.env
+.vscode/
