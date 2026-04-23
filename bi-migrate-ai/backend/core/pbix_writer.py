@@ -292,9 +292,45 @@ class PbixWriter:
             type_fields = ", ".join(
                 f'{_m_id(c["name"])} = {_M_TYPE.get(c["dataType"], "text")}' for c in bim_cols
             )
+
+            # Synthesize a small set of sample rows so visuals actually render
+            # something on initial open. Without rows PBI shows "No data" placeholders.
+            # Users replace this M source with a real Excel/CSV/SQL query in Power Query.
+            def _sample_value(dt: str, col_name: str, row_idx: int) -> str:
+                cn = col_name.lower()
+                if dt == "int64":
+                    return str((row_idx + 1) * 10)
+                if dt in ("decimal", "double"):
+                    return f"{(row_idx + 1) * 12.5:.2f}"
+                if dt == "dateTime":
+                    return f"#date(2024, {((row_idx % 12) + 1)}, {((row_idx % 28) + 1)})"
+                if dt == "boolean":
+                    return "true" if row_idx % 2 == 0 else "false"
+                # text — fabricate something plausible from column name
+                if "category" in cn:
+                    return ['"Furniture"', '"Office Supplies"', '"Technology"'][row_idx % 3]
+                if "region" in cn:
+                    return ['"East"', '"West"', '"Central"', '"South"'][row_idx % 4]
+                if "city" in cn:
+                    return ['"New York"', '"Seattle"', '"Chicago"', '"Houston"', '"Phoenix"'][row_idx % 5]
+                if "state" in cn or "province" in cn:
+                    return ['"California"', '"Texas"', '"New York"', '"Florida"'][row_idx % 4]
+                if "country" in cn:
+                    return ['"USA"', '"Canada"', '"Mexico"'][row_idx % 3]
+                if "segment" in cn:
+                    return ['"Consumer"', '"Corporate"', '"Home Office"'][row_idx % 3]
+                return f'"{col_name} {row_idx + 1}"'
+
+            sample_row_count = 12 if bim_cols else 0
+            row_literals = []
+            for r in range(sample_row_count):
+                vals = ", ".join(_sample_value(c["dataType"], c["name"], r) for c in bim_cols)
+                row_literals.append(f"{{{vals}}}")
+            rows_block = "{" + ", ".join(row_literals) + "}" if row_literals else "{}"
+
             m_expr = [
                 "let",
-                f"    Source = #table(type table [{type_fields}], {{}})",
+                f"    Source = #table(type table [{type_fields}], {rows_block})",
                 "in",
                 "    Source"
             ]
@@ -363,7 +399,7 @@ class PbixWriter:
         sections = []
         for i, page in enumerate(pages):
             containers = []
-            for vis in page.visuals:
+            for vc_idx, vis in enumerate(page.visuals):
                 vis_cfg = dict(vis.visual_config)
                 # The outer visualContainer position
                 outer_position = {
@@ -390,19 +426,80 @@ class PbixWriter:
                 container = dict(outer_position)
                 container["config"] = json.dumps(inner_cfg, ensure_ascii=False)
                 container["filters"] = "[]"
+                # Build query + dataTransforms from the prototypeQuery so PBI actually
+                # fetches data for the visual; otherwise the canvas renders empty.
+                sv = inner_cfg["singleVisual"]
+                pq = sv.get("prototypeQuery") or {}
+                projections = sv.get("projections") or {}
+                if pq.get("Select"):
+                    n = len(pq["Select"])
+                    qry = {
+                        "Commands": [{
+                            "SemanticQueryDataShapeCommand": {
+                                "Query": {
+                                    "Version": pq.get("Version", 2),
+                                    "From": pq.get("From", []),
+                                    "Select": pq["Select"],
+                                },
+                                "Binding": {
+                                    "Primary": {"Groupings": [{"Projections": list(range(n))}]},
+                                    "DataReduction": {
+                                        "DataVolume": 4,
+                                        "Primary": {"Top": {}},
+                                    },
+                                    "Version": 1,
+                                },
+                                "ExecutionMetricsKind": 1,
+                            }
+                        }]
+                    }
+                    container["query"] = json.dumps(qry, ensure_ascii=False)
+
+                    # selects + projection ordering for dataTransforms
+                    name_to_index = {s.get("Name"): idx for idx, s in enumerate(pq["Select"])}
+                    selects = []
+                    for s in pq["Select"]:
+                        nm = s.get("Name", "")
+                        native = s.get("NativeReferenceName", nm.split(".")[-1] if "." in nm else nm)
+                        selects.append({
+                            "displayName": native,
+                            "queryName": nm,
+                            "type": {"underlyingType": 1, "category": None},
+                        })
+                    projection_ordering = {}
+                    projection_active = {}
+                    for role, items in projections.items():
+                        idxs = []
+                        for it in items:
+                            qref = it.get("queryRef") if isinstance(it, dict) else None
+                            if qref in name_to_index:
+                                idxs.append(name_to_index[qref])
+                        if idxs:
+                            projection_ordering[role] = idxs
+                            projection_active[role] = [{"queryRef": pq["Select"][k].get("Name"), "active": True} for k in idxs]
+                    dt = {
+                        "selects": selects,
+                        "projectionOrdering": projection_ordering,
+                        "projectionActiveItems": projection_active,
+                        "objects": {},
+                    }
+                    container["dataTransforms"] = json.dumps(dt, ensure_ascii=False)
                 containers.append(container)
 
             page_config = {
                 "defaultDrillFilterOtherVisuals": True,
                 "verticalScrollbarVisible": False,
             }
+            section_name = f"ReportSection{i}"
             sections.append({
+                "name": section_name,
                 "id": str(uuid.uuid4()),
                 "displayName": page.display_name,
                 "filters": "[]",
                 "ordinal": i,
                 "width": page.width,
                 "height": page.height,
+                "displayOption": 1,
                 "config": json.dumps(page_config, ensure_ascii=False),
                 "visualContainers": containers,
             })
