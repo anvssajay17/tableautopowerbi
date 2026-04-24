@@ -221,6 +221,7 @@ def map_visual(
     style: CompleteVisualStyle,
     entity_name: str = "Table",
     col_roles: Optional[dict] = None,  # {field_name: "dimension"|"measure"}
+    available_columns: Optional[list] = None,  # actual TMSL column names; used to filter prototypeQuery
 ) -> VisualMapping:
     chart_type = worksheet.chart_type
     visual_type = VISUAL_TYPE_MAP.get(chart_type, "columnChart")
@@ -280,6 +281,14 @@ def map_visual(
     # report renderer fails with "Cannot read properties of undefined (reading 'kind')".
     source_alias = "t"
     unique_fields = list(dict.fromkeys(all_fields))
+
+    # Filter to only fields that exist as TMSL columns — any extra field from Tableau's
+    # shelf qualifiers (e.g. the table-name part of [Orders].[Sales]) or computed fields
+    # that didn't land as columns would cause "Missing_References" in PBI Desktop.
+    if available_columns:
+        known = {c.strip('[]').lower() for c in available_columns}
+        unique_fields = [f for f in unique_fields if f.strip('[]').lower() in known]
+
     select_items = [
         {
             "Column": {
@@ -294,14 +303,19 @@ def map_visual(
     from_clause = [{"Name": source_alias, "Entity": entity_name, "Type": 0}]
 
     # Rewrite projection queryRefs to the qualified Name PBI expects.
+    # Also drop any projection entry whose field was filtered out (not in select_items).
+    valid_select_names = {item["Name"] for item in select_items}
     qualified_projections: dict[str, list] = {}
     for role, items in projections.items():
         new_items = []
         for it in items:
             qref = it.get("queryRef", "")
             qualified = qref if "." in qref else f"{entity_name}.{qref}"
+            if available_columns and qualified not in valid_select_names:
+                continue  # drop references to non-existent columns
             new_items.append({"queryRef": qualified, "active": True})
-        qualified_projections[role] = new_items
+        if new_items:
+            qualified_projections[role] = new_items
 
     visual_id = str(uuid.uuid4())
     pbi_config = {

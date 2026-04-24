@@ -468,7 +468,9 @@ class TwbParser:
     def _get_shelf_fields(self, text: str) -> list[str]:
         if not text:
             return []
-        raw = re.findall(r'\[([^\]]+)\]', text)
+        # Use negative lookahead to skip qualifier parts in [Table].[Field] patterns.
+        # [Orders].[Sales] → only 'Sales' is captured; [Orders] is followed by '.' so skipped.
+        raw = re.findall(r'\[([^\]]+)\](?!\s*\.)', text)
         cleaned: list[str] = []
         seen: set[str] = set()
         for item in raw:

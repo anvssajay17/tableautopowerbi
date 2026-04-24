@@ -268,7 +268,10 @@ async def run_pipeline(job_id: str, file_bytes: bytes, filename: str):
                         for c in parsed.columns
                         if c.role in ("dimension", "measure")
                     }
-                    vm = map_visual(ws, style, entity_name=primary_table_name, col_roles=col_roles)
+                    # Only non-calculated columns land as TMSL columns; pass them so
+                    # visual_mapper can filter prototypeQuery.Select to avoid Missing_References
+                    tmsl_cols = [c.name.strip("[]") for c in parsed.columns if not getattr(c, 'is_calculated', False)]
+                    vm = map_visual(ws, style, entity_name=primary_table_name, col_roles=col_roles, available_columns=tmsl_cols)
                     visual_mappings_list.append(vm)
                     visual_mappings_by_ws[ws.name] = vm
                     review_items.append({
