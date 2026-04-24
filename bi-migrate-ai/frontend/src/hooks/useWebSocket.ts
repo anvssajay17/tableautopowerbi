@@ -10,7 +10,9 @@ export function useWebSocket(jobId: string | null) {
 
   const connect = useCallback(() => {
     if (!jobId) return
-    const ws = new WebSocket(`ws://${window.location.hostname}:8000/api/ws/status/${jobId}`)
+    // Use the page's own host/port so the WS goes through Vite's proxy (/api → backend)
+    const wsProto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+    const ws = new WebSocket(`${wsProto}://${window.location.host}/api/ws/status/${jobId}`)
     wsRef.current = ws
 
     ws.onmessage = (ev) => {

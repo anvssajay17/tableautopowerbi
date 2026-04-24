@@ -7,6 +7,9 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   if (!(config.data instanceof FormData)) {
     config.headers['Content-Type'] = 'application/json'
+  } else {
+    // Let the browser set multipart/form-data with the correct boundary automatically
+    delete config.headers['Content-Type']
   }
   return config
 })
@@ -14,7 +17,18 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    const detail = err.response?.data?.detail || err.message || 'Unknown error'
+    const data = err.response?.data
+    let detail = err.message || 'Unknown error'
+    if (data) {
+      if (typeof data === 'string') detail = data
+      else if (data.detail) {
+        detail = Array.isArray(data.detail)
+          ? data.detail.map((d: any) => `${d.loc?.join('.')}: ${d.msg}`).join('; ')
+          : String(data.detail)
+      } else {
+        try { detail = JSON.stringify(data) } catch { /* ignore */ }
+      }
+    }
     throw new Error(detail)
   }
 )
@@ -22,8 +36,22 @@ api.interceptors.response.use(
 export async function uploadFile(file: File): Promise<{ job_id: string; status: string; filename: string }> {
   const form = new FormData()
   form.append('file', file)
-  const res = await api.post('/migrate', form)
-  return res.data
+  // Use fetch directly so the browser sets Content-Type: multipart/form-data
+  // with the correct boundary automatically. Axios interceptors override it.
+  const res = await fetch('/api/migrate', { method: 'POST', body: form })
+  if (!res.ok) {
+    let detail = res.statusText
+    try {
+      const data = await res.json()
+      if (data.detail) {
+        detail = Array.isArray(data.detail)
+          ? data.detail.map((d: any) => `${d.loc?.join('.')}: ${d.msg}`).join('; ')
+          : String(data.detail)
+      }
+    } catch { /* ignore parse error */ }
+    throw new Error(detail)
+  }
+  return res.json()
 }
 
 export async function getStatus(jobId: string) {

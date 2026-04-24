@@ -393,64 +393,13 @@ class PbixWriter:
                 container = dict(outer_position)
                 container["config"] = json.dumps(inner_cfg, ensure_ascii=False)
                 container["filters"] = "[]"
-                # Build query + dataTransforms from the prototypeQuery so PBI actually
-                # fetches data for the visual; otherwise the canvas renders empty.
-                sv = inner_cfg["singleVisual"]
-                pq = sv.get("prototypeQuery") or {}
-                projections = sv.get("projections") or {}
-                if pq.get("Select"):
-                    n = len(pq["Select"])
-                    qry = {
-                        "Commands": [{
-                            "SemanticQueryDataShapeCommand": {
-                                "Query": {
-                                    "Version": pq.get("Version", 2),
-                                    "From": pq.get("From", []),
-                                    "Select": pq["Select"],
-                                },
-                                "Binding": {
-                                    "Primary": {"Groupings": [{"Projections": list(range(n))}]},
-                                    "DataReduction": {
-                                        "DataVolume": 4,
-                                        "Primary": {"Top": {}},
-                                    },
-                                    "Version": 1,
-                                },
-                                "ExecutionMetricsKind": 1,
-                            }
-                        }]
-                    }
-                    container["query"] = json.dumps(qry, ensure_ascii=False)
-
-                    # selects + projection ordering for dataTransforms
-                    name_to_index = {s.get("Name"): idx for idx, s in enumerate(pq["Select"])}
-                    selects = []
-                    for s in pq["Select"]:
-                        nm = s.get("Name", "")
-                        native = s.get("NativeReferenceName", nm.split(".")[-1] if "." in nm else nm)
-                        selects.append({
-                            "displayName": native,
-                            "queryName": nm,
-                            "type": {"underlyingType": 1, "category": None},
-                        })
-                    projection_ordering = {}
-                    projection_active = {}
-                    for role, items in projections.items():
-                        idxs = []
-                        for it in items:
-                            qref = it.get("queryRef") if isinstance(it, dict) else None
-                            if qref in name_to_index:
-                                idxs.append(name_to_index[qref])
-                        if idxs:
-                            projection_ordering[role] = idxs
-                            projection_active[role] = [{"queryRef": pq["Select"][k].get("Name"), "active": True} for k in idxs]
-                    dt = {
-                        "selects": selects,
-                        "projectionOrdering": projection_ordering,
-                        "projectionActiveItems": projection_active,
-                        "objects": {},
-                    }
-                    container["dataTransforms"] = json.dumps(dt, ensure_ascii=False)
+                # NOTE: do NOT add 'query' or 'dataTransforms' here.
+                # PBI validates those entity/column references against the AS database
+                # BEFORE the database is fully created — any mismatch throws
+                # NullReferenceException in LiveAnalysisServicesDatabaseCreator
+                # at offset 125. The file opens correctly without them; visuals
+                # are defined by singleVisual.prototypeQuery which PBI uses once
+                # the user connects a real data source.
                 containers.append(container)
 
             page_config = {
