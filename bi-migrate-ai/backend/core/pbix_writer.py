@@ -352,15 +352,12 @@ class PbixWriter:
 
     def _build_connections(self, data_connections: list[DataConnection]) -> dict:
         # Power BI's Connections part for a template (M-based) sources.
-        # When connections are unknown, we still return a valid empty Version=4 envelope.
-        conns = []
-        for c in data_connections:
-            conns.append({
-                "Name": c.name,
-                "ConnectionString": c.connection_string,
-                "ConnectionType": "pbi",
-            })
-        return {"Version": 4, "Connections": conns, "RemoteArtifacts": []}
+        # PBIT templates use M-partition import mode — never include live connection strings.
+        # Tableau Online/Server connections (sqlproxy, tableau.com) would cause PBI Desktop to
+        # attempt a DirectQuery AS database against the Tableau server before the AS engine
+        # is ready, triggering NullReferenceException in CreateAnalysisServicesDatabaseAsyncImpl.
+        # Users connect their own data source via Power Query Editor after opening the template.
+        return {"Version": 4, "Connections": [], "RemoteArtifacts": []}
 
     def _build_layout(self, pages: list[PBIPageLayout]) -> dict:
         sections = []
