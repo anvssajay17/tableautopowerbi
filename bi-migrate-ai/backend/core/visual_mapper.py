@@ -43,7 +43,7 @@ class VisualMapping(BaseModel):
     notes: list[str] = []
 
 
-def _build_projections(worksheet: WorksheetInfo, visual_type: str) -> dict:
+def _build_projections(worksheet: WorksheetInfo, visual_type: str, col_roles: Optional[dict] = None) -> dict:
     proj: dict[str, list] = {}
     sc = worksheet.shelf_context
 
@@ -247,7 +247,7 @@ def map_visual(
         confidence = "manual"
         visual_type = "tableEx"  # fallback
 
-    projections = _build_projections(worksheet, visual_type)
+    projections = _build_projections(worksheet, visual_type, col_roles=col_roles)
     vcObjects = _build_vcObjects(worksheet, style)
 
     # ── Auto-populate axis titles from field names if style has none ──────────
