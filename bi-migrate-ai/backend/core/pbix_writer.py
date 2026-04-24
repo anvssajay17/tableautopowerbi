@@ -293,44 +293,11 @@ class PbixWriter:
                 f'{_m_id(c["name"])} = {_M_TYPE.get(c["dataType"], "text")}' for c in bim_cols
             )
 
-            # Synthesize a small set of sample rows so visuals actually render
-            # something on initial open. Without rows PBI shows "No data" placeholders.
-            # Users replace this M source with a real Excel/CSV/SQL query in Power Query.
-            def _sample_value(dt: str, col_name: str, row_idx: int) -> str:
-                cn = col_name.lower()
-                if dt == "int64":
-                    return str((row_idx + 1) * 10)
-                if dt in ("decimal", "double"):
-                    return f"{(row_idx + 1) * 12.5:.2f}"
-                if dt == "dateTime":
-                    return f"#date(2024, {((row_idx % 12) + 1)}, {((row_idx % 28) + 1)})"
-                if dt == "boolean":
-                    return "true" if row_idx % 2 == 0 else "false"
-                # text — fabricate something plausible from column name
-                if "category" in cn:
-                    return ['"Furniture"', '"Office Supplies"', '"Technology"'][row_idx % 3]
-                if "region" in cn:
-                    return ['"East"', '"West"', '"Central"', '"South"'][row_idx % 4]
-                if "city" in cn:
-                    return ['"New York"', '"Seattle"', '"Chicago"', '"Houston"', '"Phoenix"'][row_idx % 5]
-                if "state" in cn or "province" in cn:
-                    return ['"California"', '"Texas"', '"New York"', '"Florida"'][row_idx % 4]
-                if "country" in cn:
-                    return ['"USA"', '"Canada"', '"Mexico"'][row_idx % 3]
-                if "segment" in cn:
-                    return ['"Consumer"', '"Corporate"', '"Home Office"'][row_idx % 3]
-                return f'"{col_name} {row_idx + 1}"'
-
-            sample_row_count = 12 if bim_cols else 0
-            row_literals = []
-            for r in range(sample_row_count):
-                vals = ", ".join(_sample_value(c["dataType"], c["name"], r) for c in bim_cols)
-                row_literals.append(f"{{{vals}}}")
-            rows_block = "{" + ", ".join(row_literals) + "}" if row_literals else "{}"
-
+            # Empty table — zero rows, correct schema. PBI Desktop opens without crash.
+            # The user connects to their real data source in Power Query after import.
             m_expr = [
                 "let",
-                f"    Source = #table(type table [{type_fields}], {rows_block})",
+                f"    Source = #table(type table [{type_fields}], {{}})",
                 "in",
                 "    Source"
             ]
