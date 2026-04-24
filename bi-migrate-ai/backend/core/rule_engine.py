@@ -622,4 +622,28 @@ def translate_check(
             confidence_score=78.0, explanation="Tableau ENDSWITH → DAX RIGHT comparison."
         )
 
+    # FIXED LOD: { FIXED [Dim] : AGG([Measure]) } → CALCULATE(AGG(table[Measure]), ALLEXCEPT(table, table[Dim]))
+    # Also handles multi-dim: { FIXED [Dim1], [Dim2] : AGG([Measure]) }
+    m = re.match(
+        r'^\{\s*FIXED\s+((?:\[([^\]]+)\]\s*,?\s*)+):\s*(SUM|AVG|MIN|MAX|COUNT|COUNTD)\(\s*\[([^\]]+)\]\s*\)\s*\}$',
+        f, re.IGNORECASE
+    )
+    if m:
+        dims_str = m.group(1)
+        agg_func = m.group(3).upper()
+        measure = m.group(4)
+        dims = re.findall(r'\[([^\]]+)\]', dims_str)
+        dax_agg = {"AVG": "AVERAGE", "COUNTD": "DISTINCTCOUNT"}.get(agg_func, agg_func)
+        if agg_func == "COUNT":
+            agg_expr = f"COUNTROWS({table_name})"
+        else:
+            agg_expr = f"{dax_agg}({table_name}[{measure}])"
+        allexcept_dims = ", ".join(f"{table_name}[{d}]" for d in dims)
+        dax_formula = f"CALCULATE({agg_expr}, ALLEXCEPT({table_name}, {allexcept_dims}))"
+        return RuleTranslationResult(
+            dax_formula=dax_formula,
+            confidence_score=78.0,
+            explanation="Tableau FIXED LOD → DAX CALCULATE + ALLEXCEPT pattern."
+        )
+
     return None

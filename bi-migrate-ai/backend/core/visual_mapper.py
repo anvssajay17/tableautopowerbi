@@ -48,27 +48,27 @@ def _build_projections(worksheet: WorksheetInfo, visual_type: str) -> dict:
     sc = worksheet.shelf_context
 
     if visual_type == "pieChart":
-        # Pie: Legend = dimension (cols or color encoding), Values = measure (rows)
-        # Tableau pie charts often have empty rows/cols — fall back to color encoding for legend
-        legend_fields = sc.cols_fields or []
-        value_fields = sc.rows_fields or []
-
-        if not legend_fields and worksheet.color_encoding:
-            legend_fields = [worksheet.color_encoding.field_name]
-        if not value_fields and sc.cols_fields:
-            value_fields = sc.cols_fields
-            legend_fields = []
-
-        for f in legend_fields:
+        # Pie: Category (Legend slice labels) = dimension, Values = measure
+        # In Tableau pie charts: dimension on Color encoding / Cols, measure on Rows / marks
+        all_pie = sc.rows_fields + sc.cols_fields + sc.marks_fields
+        dim_fields = [f for f in all_pie if col_roles and col_roles.get(f) == "dimension"]
+        meas_fields = [f for f in all_pie if col_roles and col_roles.get(f) == "measure"]
+        # Fallback: color encoding for slice label, first numeric for value
+        if not dim_fields and worksheet.color_encoding:
+            dim_fields = [worksheet.color_encoding.field_name]
+        if not meas_fields:
+            # Use remaining fields as measure
+            meas_fields = [f for f in all_pie if f not in dim_fields][:1]
+        if not dim_fields and not meas_fields:
+            meas_fields = all_pie[:1]
+            dim_fields = all_pie[1:2]
+        for f in dim_fields:
             proj.setdefault("Category", []).append({"queryRef": f})
-        for f in value_fields:
+        for f in meas_fields:
             proj.setdefault("Y", []).append({"queryRef": f})
-
-        # If we still have no projections use whatever is on any shelf
-        if not proj:
-            all_f = sc.rows_fields + sc.cols_fields
-            if all_f:
-                proj["Y"] = [{"queryRef": all_f[0]}]
+        # Final fallback — at least put something
+        if not proj and all_pie:
+            proj["Y"] = [{"queryRef": all_pie[0]}]
 
     elif visual_type == "matrix":
         # Matrix (heatmap): Rows = row fields, Columns = col fields, Values = size/color encoding
@@ -105,18 +105,36 @@ def _build_projections(worksheet: WorksheetInfo, visual_type: str) -> dict:
             proj.setdefault("Values", []).append({"queryRef": f})
 
     elif visual_type == "barChart":
-        # Tableau horizontal bar: dimension on Rows (Y axis category), measure on Cols (length)
+        # Horizontal bar: dimension on Category, measure on Y (same as columnChart)
+        # In Tableau, horizontal bar has dimension on Rows and measure on Cols
         for f in sc.rows_fields:
-            proj.setdefault("Category", []).append({"queryRef": f})
+            if col_roles and col_roles.get(f) == "measure":
+                proj.setdefault("Y", []).append({"queryRef": f})
+            else:
+                proj.setdefault("Category", []).append({"queryRef": f})
         for f in sc.cols_fields:
-            proj.setdefault("Y", []).append({"queryRef": f})
+            if col_roles and col_roles.get(f) == "measure":
+                proj.setdefault("Y", []).append({"queryRef": f})
+            else:
+                proj.setdefault("Category", []).append({"queryRef": f})
 
     else:
-        # Default: columnChart, lineChart, areaChart — PBI roles are Category and Y
-        for f in sc.cols_fields:
-            proj.setdefault("Category", []).append({"queryRef": f})
-        for f in sc.rows_fields:
-            proj.setdefault("Y", []).append({"queryRef": f})
+        # columnChart, lineChart, areaChart
+        # In Tableau: Cols shelf = dimension (X axis) → PBI Category
+        #             Rows shelf = measure (Y axis)   → PBI Y
+        # Use col_roles to correctly identify which is which regardless of shelf
+        all_default = sc.cols_fields + sc.rows_fields
+        for f in all_default:
+            if col_roles and col_roles.get(f) == "measure":
+                proj.setdefault("Y", []).append({"queryRef": f})
+            else:
+                proj.setdefault("Category", []).append({"queryRef": f})
+        # If col_roles not available fall back to shelf position
+        if not proj:
+            for f in sc.cols_fields:
+                proj.setdefault("Category", []).append({"queryRef": f})
+            for f in sc.rows_fields:
+                proj.setdefault("Y", []).append({"queryRef": f})
 
 
     # Color encoding → Legend (don’t duplicate if already added for pie)
