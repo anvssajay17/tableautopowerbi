@@ -1,10 +1,39 @@
-﻿bi-migrate-ai/backend/venv/
-bi-migrate-ai/backend/outputs/
-bi-migrate-ai/backend/__pycache__/
+﻿# Python
+bi-migrate-ai/backend/venv/
 **/__pycache__/
 **/*.pyc
+**/*.pyo
+.Python
+*.egg-info/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend
 bi-migrate-ai/frontend/node_modules/
 bi-migrate-ai/frontend/dist/
+bi-migrate-ai/frontend/.vite/
+.vite/
+
+# Build & output artifacts
+bi-migrate-ai/backend/outputs/
+outputs/
 *.pbit
+*.pbix
+*.zip
+*.bin
+
+# Debug / scratch scripts at repo root
+inspect_*.py
+smoke_*.py
+smoke_pkg.zip
+
+# Environment & editor
 .env
+.env.*
+!.env.example
 .vscode/
+*.DS_Store
+Thumbs.db
